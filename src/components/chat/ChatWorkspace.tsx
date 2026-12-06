@@ -46,6 +46,7 @@ export default function ChatWorkspace({ api, provider, onOpenMotion, onOpenCinem
   const hasEdit = messages.some((m) => m.agent?.artifacts.some((x) => !!(x.data as { edit?: unknown } | null)?.edit));
   const wantsAgent = (t: string, a: Attachment[]) =>
     agent ||
+    /\b(make|create|render|animate|generate|produce|edit|cut|recreate)\b[^.?!]{0,60}\b(video|mp4|animation|reel|tiktok|short|clip|intro|promo|ad|cartoon|lyric|title sequence|logo reveal)s?\b/i.test(t) ||
     a.some((x) => x.role === 'footage' || x.role === 'soundtrack') ||
     (a.some((x) => /^(image|video|audio)\//.test(x.type)) && /video|mp4|animat|make|build|create|recreate|copy|launch|promo|edit|cut/i.test(t)) ||
     (hasEdit && /reveal|beat|cut|clip|shot|edit|hook|trim|faster|slower|song|music|title/i.test(t));
