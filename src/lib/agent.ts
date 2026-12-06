@@ -463,6 +463,37 @@ export async function cancelJob(id: string) {
   await webTask({ task: 'job_cancel', id }).catch(() => undefined);
 }
 
+export interface JobSummary {
+  id: string;
+  label: string;
+  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+  createdAt: string;
+  finishedAt: string | null;
+  score: number | null;
+  title: string;
+  error: string | null;
+}
+
+export async function listMotionJobs(limit = 6): Promise<JobSummary[]> {
+  const { data, error } = await supabase
+    .from('hina_jobs')
+    .select('id, label, status, created_at, finished_at, error, title:result->output->>title, score:result->output->>score')
+    .eq('kind', 'motion_code')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new Error('Could not load HINA’s background jobs.');
+  return (data ?? []).map((r) => ({
+    id: String(r.id),
+    label: String(r.label ?? ''),
+    status: r.status as JobSummary['status'],
+    createdAt: String(r.created_at),
+    finishedAt: r.finished_at ? String(r.finished_at) : null,
+    score: Number.isFinite(Number(r.score)) && r.score != null ? Number(r.score) : null,
+    title: String(r.title ?? ''),
+    error: r.error ? String(r.error) : null,
+  }));
+}
+
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
     const t = setTimeout(resolve, ms);

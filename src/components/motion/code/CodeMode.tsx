@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import { AlertTriangle, Check, Clapperboard, Download, Eye, Film, Loader2, Music2, Play, RotateCcw, Sparkles, Square, Wand2, X } from 'lucide-react';
 import CodeEditor from '@/components/build/CodeEditor';
 import AssetsPanel from '@/components/motion/code/AssetsPanel';
+import JobsPanel from '@/components/motion/code/JobsPanel';
 import CodeStage, { type StageEvent, type StageHandle, type StageImage } from '@/components/motion/code/CodeStage';
 import { Shimmer, secs, useNow } from '@/components/chat/AgentTrace';
 import { useHistory } from '@/hooks/useHistory';
@@ -165,33 +166,38 @@ export default function CodeMode({ comp, update, time, playing, setPlaying, audi
     abort.current?.abort();
   };
 
-  useEffect(() => {
-    const saved = load<SavedJob | null>(JOB_KEY, null);
-    if (!saved?.id || abort.current) return;
+  /** Follows a server job, then renders the result here and runs the self-review rounds on it. */
+  const follow = (id: string, label: string, startedAt: number, away = false) => {
+    abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
-    jobId.current = saved.id;
-    setTask({ label: `${saved.label} · kept going while you were away`, think: '', narrate: '', chars: 0, startedAt: saved.startedAt });
-    watchMotionJob(saved.id, model, onProgress, ac.signal)
-      .then(async (out) => {
+    jobId.current = id;
+    save(JOB_KEY, { id, label, startedAt } satisfies SavedJob);
+    setNote(null);
+    setTask({ label: away ? `${label} · kept going while you were away` : label, think: '', narrate: '', chars: 0, startedAt });
+    watchMotionJob(id, model, onProgress, ac.signal).then(
+      (out) => {
+        if (abort.current !== ac) return;
+        abort.current = null;
         forgetJob();
-        await show(out);
-        setNote({ ok: true, text: `HINA finished this in the background${out.score ? ` and rated it ${out.score}/10` : ''}. ${out.summary}`.trim() });
-      })
-      .catch((e) => {
+        void ask(label, undefined, out);
+      },
+      (e) => {
         if (ac.signal.aborted) return;
         forgetJob();
         setNote({ ok: false, text: (e as Error).message });
-      })
-      .finally(() => {
-        if (abort.current === ac) {
-          abort.current = null;
-          setTask(null);
-        }
-      });
+        abort.current = null;
+        setTask(null);
+      },
+    );
+  };
+
+  useEffect(() => {
+    const saved = load<SavedJob | null>(JOB_KEY, null);
+    if (saved?.id && !abort.current) follow(saved.id, saved.label, saved.startedAt, true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ask = async (request: string, fix?: { message: string; line?: number }): Promise<boolean> => {
+  const ask = async (request: string, fix?: { message: string; line?: number }, first?: MotionCode): Promise<boolean> => {
     if (jobId.current) void cancelJob(jobId.current);
     forgetJob();
     abort.current?.abort();
@@ -225,7 +231,7 @@ export default function CodeMode({ comp, update, time, playing, setPlaying, audi
       }
     };
     try {
-      let out = await run(fix ? `Repairing the script (attempt ${fixes.current} of ${MAX_FIXES})` : running ? 'Writing your animation' : 'Writing', {
+      let out = first ?? await run(fix ? `Repairing the script (attempt ${fixes.current} of ${MAX_FIXES})` : running ? 'Writing your animation' : 'Writing', {
         code: fix ? running : draft.value,
         error: fix?.message,
         line: fix?.line,
@@ -561,6 +567,8 @@ export default function CodeMode({ comp, update, time, playing, setPlaying, audi
               </ol>
             )}
           </div>
+
+          <JobsPanel busy={!!task} activeId={jobId.current} onOpen={(j) => follow(j.id, j.label || 'Background job', Date.parse(j.createdAt) || Date.now())} />
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
